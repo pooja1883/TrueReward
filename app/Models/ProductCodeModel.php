@@ -57,6 +57,14 @@ final class ProductCodeModel
         return $row !== false ? $row : null;
     }
 
+    public function findByIdForUpdate(int $id): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM product_codes WHERE id = :id LIMIT 1 FOR UPDATE');
+        $stmt->execute([':id' => $id]);
+        $row = $stmt->fetch();
+        return $row !== false ? $row : null;
+    }
+
     public function findByHmacForUpdate(string $hmac): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -76,7 +84,11 @@ final class ProductCodeModel
 
     public function maxSequenceForBatch(int $batchId): int
     {
-        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM product_codes WHERE batch_id = :batch_id');
+        $stmt = $this->pdo->prepare(
+            "SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(serial_number, '-', -1) AS UNSIGNED)), 0)
+             FROM product_codes
+             WHERE batch_id = :batch_id"
+        );
         $stmt->execute([':batch_id' => $batchId]);
         return (int)$stmt->fetchColumn();
     }
@@ -122,7 +134,8 @@ final class ProductCodeModel
                 INNER JOIN products p ON p.id = pc.product_id
                 WHERE pc.batch_id = :batch_id {$statusFilter}
                 ORDER BY pc.id ASC
-                LIMIT :lim";
+                LIMIT :lim
+                FOR UPDATE";
         $stmt = $this->pdo->prepare($sql);
         $stmt->bindValue(':batch_id', $batchId, PDO::PARAM_INT);
         $stmt->bindValue(':lim', max(1, min(1000, $limit)), PDO::PARAM_INT);
@@ -158,9 +171,15 @@ final class ProductCodeModel
         return $stmt->rowCount() === 1;
     }
 
-    public function updateStatus(int $codeId, string $status): void
+    public function updateStatusIfIn(int $codeId, string $targetStatus, array $allowedCurrentStatuses): bool
     {
-        $stmt = $this->pdo->prepare('UPDATE product_codes SET status = :status WHERE id = :id');
-        $stmt->execute([':status' => $status, ':id' => $codeId]);
+        if (empty($allowedCurrentStatuses)) {
+            return false;
+        }
+        $placeholders = implode(',', array_fill(0, count($allowedCurrentStatuses), '?'));
+        $sql = "UPDATE product_codes SET status = ? WHERE id = ? AND status IN ({$placeholders})";
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute(array_merge([$targetStatus, $codeId], array_values($allowedCurrentStatuses)));
+        return $stmt->rowCount() === 1;
     }
 }

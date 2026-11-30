@@ -435,6 +435,241 @@ PHP;
         && !empty($redeemForCancel['ok']) && !empty($tCancel['ok'])
         && $balAfterCancel === $balBeforeCancelRedeem && $stockAfterCancel === 2
     );
+
+    // 10. Redeemed-code & Recalled-code block/unblock protection
+    $redeemedCodeId = (int)$exportRes['rows'][0]['id'];
+    $blkRedeemed = $batchCodeSvc->setBlockStatus($redeemedCodeId, true, $adminId, $ipHash);
+    $unblkRedeemed = $batchCodeSvc->setBlockStatus($redeemedCodeId, false, $adminId, $ipHash);
+
+    $recalledCodeId = (int)$exportRes['rows'][4]['id'];
+    $pdo->prepare("UPDATE product_codes SET status = 'recalled' WHERE id = :id")->execute([':id' => $recalledCodeId]);
+    $unblkRecalled = $batchCodeSvc->setBlockStatus($recalledCodeId, false, $adminId, $ipHash);
+    $blkRecalled = $batchCodeSvc->setBlockStatus($recalledCodeId, true, $adminId, $ipHash);
+    $recalledAfter = (string)$codesModel->findById($recalledCodeId)['status'];
+
+    recordTest(
+        'Redeemed and recalled codes cannot be blocked, unblocked, or reverted to generated/printed',
+        !$blkRedeemed['ok'] && !$unblkRedeemed['ok'] && !$unblkRecalled['ok'] && !$blkRecalled['ok'] && $recalledAfter === 'recalled'
+    );
+
+    // 11. Concurrent claim vs block race on $activeCodes[3]
+    $raceCodeId = (int)$exportRes['rows'][3]['id'];
+    $blkWorkerScript = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'tr_p4_blk_worker_' . getmypid() . '.php';
+    $blkWorkerCode = <<<'PHP'
+<?php
+require $argv[1] . '/app/Core/bootstrap.php';
+$config = require $argv[1] . '/config/app.php';
+$pdo = \App\Core\Database::connect($config['db']);
+$crypto = new \App\Services\CryptoCodeService($config['crypto']['code_hmac_key'], $config['crypto']['code_encryption_key'], $config['crypto']['code_key_version']);
+$svc = new \App\Services\BatchCodeService(
+    $pdo,
+    new \App\Models\BatchModel($pdo),
+    new \App\Models\ProductCodeModel($pdo),
+    $crypto,
+    new \App\Models\AuditLogModel($pdo)
+);
+$res = $svc->setBlockStatus((int)$argv[2], true, (int)$argv[3], $argv[4]);
+echo ($res['ok'] ? 'BLK_OK' : 'BLK_ERR') . "\n";
+PHP;
+    file_put_contents($blkWorkerScript, $blkWorkerCode);
+
+    $cwScript = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'tr_p4_claim_vs_blk_' . getmypid() . '.php';
+    $cwCode = <<<'PHP'
+<?php
+require $argv[1] . '/app/Core/bootstrap.php';
+$config = require $argv[1] . '/config/app.php';
+$pdo = \App\Core\Database::connect($config['db']);
+$crypto = new \App\Services\CryptoCodeService($config['crypto']['code_hmac_key'], $config['crypto']['code_encryption_key'], $config['crypto']['code_key_version']);
+$svc = new \App\Services\ClaimService(
+    $pdo,
+    new \App\Models\ProductCodeModel($pdo),
+    new \App\Models\ClaimModel($pdo),
+    new \App\Models\LedgerModel($pdo),
+    new \App\Models\RateLimitModel($pdo),
+    new \App\Models\FraudEventModel($pdo),
+    $crypto,
+    $config['security']
+);
+$res = $svc->claimCode((int)$argv[2], $argv[3], 'manual_entry', $argv[4], 'RaceWorker');
+echo $res['state'] . "\n";
+PHP;
+    file_put_contents($cwScript, $cwCode);
+
+    $balBeforeRace = $ledgerSvc->getSummary($custAId)['available_points'];
+    $cRaceCmd = sprintf('"%s" "%s" "%s" %d "%s" "%s"', PHP_BINARY, $cwScript, $baseDir, $custAId, $activeCodes[3], $ipHash);
+    $bRaceCmd = sprintf('"%s" "%s" "%s" %d %d "%s"', PHP_BINARY, $blkWorkerScript, $baseDir, $raceCodeId, $adminId, $ipHash);
+    $cp = proc_open($cRaceCmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $cpipes);
+    $bp = proc_open($bRaceCmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $bpipes);
+    $cOut = trim((string)stream_get_contents($cpipes[1]));
+    $bOut = trim((string)stream_get_contents($bpipes[1]));
+    proc_close($cp);
+    proc_close($bp);
+    @unlink($cwScript);
+    @unlink($blkWorkerScript);
+
+    $raceCodeStatus = (string)$codesModel->findById($raceCodeId)['status'];
+    $balAfterRace = $ledgerSvc->getSummary($custAId)['available_points'];
+    $claimWon = ($cOut === 'success' && $bOut === 'BLK_ERR' && $raceCodeStatus === 'redeemed' && $balAfterRace > $balBeforeRace);
+    $blockWon = ($cOut === 'blocked' && $bOut === 'BLK_OK' && $raceCodeStatus === 'blocked' && $balAfterRace === $balBeforeRace);
+    recordTest(
+        'Concurrent claim vs block race: exactly one wins without overwriting status',
+        $claimWon || $blockWon,
+        "claim={$cOut}, block={$bOut}, status={$raceCodeStatus}"
+    );
+
+    // 12. Membership-tier eligibility enforcement in reward preview & redemption
+    $goldRewardId = $rewardsModel->create("P4 Gold Exclusive {$uidTag}", 'Merchandise', 'Requires Gold tier', 10, 5, 3, true, $adminId);
+    $createdIds['reward_ids'][] = $goldRewardId;
+
+    $ineligPreview = $rewardSvc->buildPreview($custAId, $goldRewardId, 1);
+    $ineligRedeem = $rewardSvc->redeem($custAId, $goldRewardId, 1, 'Should fail tier check', $ipHash);
+    $stockAfterInelig = (int)$rewardsModel->findById($goldRewardId)['stock_quantity'];
+
+    // Upgrade Customer A to Gold (tier_id = 3) in customer_memberships
+    $pdo->prepare(
+        "INSERT INTO customer_memberships (user_id, tier_id, lifetime_points_cache, tier_upgraded_at)
+         VALUES (:uid, 3, 1500, NOW())
+         ON DUPLICATE KEY UPDATE tier_id = 3"
+    )->execute([':uid' => $custAId]);
+
+    $eligPreview = $rewardSvc->buildPreview($custAId, $goldRewardId, 1);
+    $eligRedeem = $rewardSvc->redeem($custAId, $goldRewardId, 1, 'Gold tier eligible', $ipHash);
+    $stockAfterElig = (int)$rewardsModel->findById($goldRewardId)['stock_quantity'];
+
+    recordTest(
+        'Reward membership-tier eligibility enforced in preview and transactional redemption',
+        $ineligPreview !== null && $ineligPreview['tier_eligible'] === false && !empty($ineligPreview['tier_message'])
+        && !$ineligRedeem['ok'] && $stockAfterInelig === 5
+        && $eligPreview !== null && $eligPreview['tier_eligible'] === true && $eligPreview['tier_message'] === null
+        && !empty($eligRedeem['ok']) && $stockAfterElig === 4
+    );
+
+    // 13. Export skips redeemed, blocked, and recalled codes when skip flag is enabled
+    $genMore = $batchCodeSvc->generateForBatch($activeBatchId, 2, $adminId, $ipHash);
+    $skipExport = $batchCodeSvc->prepareExportOrReprint($activeBatchId, true, 50, $adminId, 'Verify skip redeemed/blocked/recalled', 'export', $ipHash);
+    $exportedSerials = array_map(static fn($r) => $r['serial_number'], $skipExport['rows'] ?? []);
+    $excludedSerials = [
+        $exportRes['rows'][0]['serial_number'], // redeemed
+        $exportRes['rows'][1]['serial_number'], // blocked
+        $exportRes['rows'][2]['serial_number'], // redeemed
+        $exportRes['rows'][3]['serial_number'], // redeemed or blocked
+        $exportRes['rows'][4]['serial_number'], // recalled
+    ];
+    $noExcludedExported = count(array_intersect($exportedSerials, $excludedSerials)) === 0;
+    recordTest(
+        'Export skips redeemed, blocked, and recalled codes',
+        !empty($genMore['ok']) && !empty($skipExport['ok']) && count($exportedSerials) === 2 && $noExcludedExported,
+        'exported=' . count($exportedSerials)
+    );
+
+    // 14. Concurrent export-versus-claim test on a dedicated active batch with 1 code
+    $expRaceBatchId = $batchesModel->create($prodId, "P4-B-EXP-{$uidTag}", '2026-11-01', null, 50, 'Line E', 'active', null, $adminId);
+    $createdIds['batch_ids'][] = $expRaceBatchId;
+    $batchCodeSvc->generateForBatch($expRaceBatchId, 1, $adminId, $ipHash);
+    $expSeedRow = $batchCodeSvc->prepareExportOrReprint($expRaceBatchId, true, 10, $adminId, 'Read code for concurrent test', 'export', $ipHash);
+    $expRaceCode = $expSeedRow['rows'][0]['verification_code'];
+    $expRaceCodeId = (int)$expSeedRow['rows'][0]['id'];
+
+    $expWorkerScript = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'tr_p4_exp_worker_' . getmypid() . '.php';
+    $expWorkerCode = <<<'PHP'
+<?php
+require $argv[1] . '/app/Core/bootstrap.php';
+$config = require $argv[1] . '/config/app.php';
+$pdo = \App\Core\Database::connect($config['db']);
+$crypto = new \App\Services\CryptoCodeService($config['crypto']['code_hmac_key'], $config['crypto']['code_encryption_key'], $config['crypto']['code_key_version']);
+$svc = new \App\Services\BatchCodeService(
+    $pdo,
+    new \App\Models\BatchModel($pdo),
+    new \App\Models\ProductCodeModel($pdo),
+    $crypto,
+    new \App\Models\AuditLogModel($pdo)
+);
+$res = $svc->prepareExportOrReprint((int)$argv[2], true, 10, (int)$argv[3], 'Concurrent export race', 'export', $argv[4]);
+echo ($res['ok'] ? 'EXP_OK:' . count($res['rows']) : 'EXP_SKIP') . "\n";
+PHP;
+    file_put_contents($expWorkerScript, $expWorkerCode);
+
+    $cwExpScript = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'tr_p4_claim_exp_' . getmypid() . '.php';
+    $cwExpCode = <<<'PHP'
+<?php
+require $argv[1] . '/app/Core/bootstrap.php';
+$config = require $argv[1] . '/config/app.php';
+$pdo = \App\Core\Database::connect($config['db']);
+$crypto = new \App\Services\CryptoCodeService($config['crypto']['code_hmac_key'], $config['crypto']['code_encryption_key'], $config['crypto']['code_key_version']);
+$svc = new \App\Services\ClaimService(
+    $pdo,
+    new \App\Models\ProductCodeModel($pdo),
+    new \App\Models\ClaimModel($pdo),
+    new \App\Models\LedgerModel($pdo),
+    new \App\Models\RateLimitModel($pdo),
+    new \App\Models\FraudEventModel($pdo),
+    $crypto,
+    $config['security']
+);
+$res = $svc->claimCode((int)$argv[2], $argv[3], 'manual_entry', $argv[4], 'ExpRaceWorker');
+echo $res['state'] . "\n";
+PHP;
+    file_put_contents($cwExpScript, $cwExpCode);
+
+    $pExpClaim = proc_open(sprintf('"%s" "%s" "%s" %d "%s" "%s"', PHP_BINARY, $cwExpScript, $baseDir, $custAId, $expRaceCode, $ipHash), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $ecPipes);
+    $pExpRun = proc_open(sprintf('"%s" "%s" "%s" %d %d "%s"', PHP_BINARY, $expWorkerScript, $baseDir, $expRaceBatchId, $adminId, $ipHash), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $erPipes);
+    $ecOut = trim((string)stream_get_contents($ecPipes[1]));
+    $erOut = trim((string)stream_get_contents($erPipes[1]));
+    proc_close($pExpClaim);
+    proc_close($pExpRun);
+    @unlink($cwExpScript);
+    @unlink($expWorkerScript);
+
+    $expFinalRow = $codesModel->findById($expRaceCodeId);
+    // Either claim won first (export skipped redeemed code, print_count stayed 1) OR export won first (print_count became 2, then claim still succeeded)
+    $validExpClaimOutcome = $ecOut === 'success'
+        && (string)$expFinalRow['status'] === 'redeemed'
+        && (($erOut === 'EXP_SKIP' && (int)$expFinalRow['print_count'] === 1)
+            || ($erOut === 'EXP_OK:1' && (int)$expFinalRow['print_count'] === 2));
+    recordTest(
+        'Concurrent export vs claim: transactional consistency preserved',
+        $validExpClaimOutcome,
+        "claim={$ecOut}, export={$erOut}, status={$expFinalRow['status']}, print_count={$expFinalRow['print_count']}"
+    );
+
+    // 15. Concurrent code generation for the same batch (two processes)
+    $genWorkerScript = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'tr_p4_gen_worker_' . getmypid() . '.php';
+    $genWorkerCode = <<<'PHP'
+<?php
+require $argv[1] . '/app/Core/bootstrap.php';
+$config = require $argv[1] . '/config/app.php';
+$pdo = \App\Core\Database::connect($config['db']);
+$crypto = new \App\Services\CryptoCodeService($config['crypto']['code_hmac_key'], $config['crypto']['code_encryption_key'], $config['crypto']['code_key_version']);
+$svc = new \App\Services\BatchCodeService(
+    $pdo,
+    new \App\Models\BatchModel($pdo),
+    new \App\Models\ProductCodeModel($pdo),
+    $crypto,
+    new \App\Models\AuditLogModel($pdo)
+);
+$res = $svc->generateForBatch((int)$argv[2], 10, (int)$argv[3], $argv[4]);
+echo ($res['ok'] ? 'GEN_OK:' . $res['first_serial'] . '..' . $res['last_serial'] : 'GEN_ERR:' . ($res['error'] ?? '')) . "\n";
+PHP;
+    file_put_contents($genWorkerScript, $genWorkerCode);
+
+    $gCmd = sprintf('"%s" "%s" "%s" %d %d "%s"', PHP_BINARY, $genWorkerScript, $baseDir, $expRaceBatchId, $adminId, $ipHash);
+    $gp1 = proc_open($gCmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $gpPipes1);
+    $gp2 = proc_open($gCmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $gpPipes2);
+    $gOut1 = trim((string)stream_get_contents($gpPipes1[1]));
+    $gOut2 = trim((string)stream_get_contents($gpPipes2[1]));
+    proc_close($gp1);
+    proc_close($gp2);
+    @unlink($genWorkerScript);
+
+    $allBatchRows = $codesModel->listRecent(100, $expRaceBatchId, 'all');
+    $distinctSerials = array_unique(array_map(static fn($r) => $r['serial_number'], $allBatchRows));
+    $maxSeq = $codesModel->maxSequenceForBatch($expRaceBatchId);
+    recordTest(
+        'Concurrent code generation for same batch produces 20 unique sequential codes without duplicates',
+        str_starts_with($gOut1, 'GEN_OK:') && str_starts_with($gOut2, 'GEN_OK:')
+        && count($allBatchRows) === 21 && count($distinctSerials) === 21 && $maxSeq === 21,
+        "w1={$gOut1}, w2={$gOut2}, total=" . count($allBatchRows) . ", maxSeq={$maxSeq}"
+    );
 } finally {
     if ($serverProc !== null) {
         proc_terminate($serverProc);
@@ -449,6 +684,7 @@ PHP;
             $pdo->exec("DELETE FROM points_ledger WHERE user_id IN ({$inU})");
             $pdo->exec("DELETE FROM reward_redemptions WHERE user_id IN ({$inU})");
             $pdo->exec("DELETE FROM product_claims WHERE user_id IN ({$inU})");
+            $pdo->exec("DELETE FROM customer_memberships WHERE user_id IN ({$inU})");
             $pdo->exec("DELETE FROM fraud_events WHERE user_id IN ({$inU})");
             $pdo->exec("DELETE FROM audit_logs WHERE actor_user_id IN ({$inU})");
             foreach ($createdIds['user_ids'] as $uid) {
