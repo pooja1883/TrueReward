@@ -4,6 +4,7 @@
  */
 declare(strict_types=1);
 
+use App\Controllers\Admin\AdminAnalyticsController;
 use App\Controllers\Admin\AdminEnhancementsController;
 use App\Controllers\Admin\AdminLoyaltyController;
 use App\Controllers\Admin\AdminPortalController;
@@ -35,6 +36,7 @@ use App\Models\RateLimitModel;
 use App\Models\RedemptionModel;
 use App\Models\RewardModel;
 use App\Models\UserModel;
+use App\Services\AdminAnalyticsService;
 use App\Services\AuthService;
 use App\Services\BatchCodeService;
 use App\Services\ClaimService;
@@ -49,6 +51,8 @@ use App\Services\RecommendationService;
 use App\Services\RewardService;
 
 $config = require dirname(__DIR__) . '/app/Core/bootstrap.php';
+Response::sendSecurityHeaders();
+$isLocalEnv = strtolower(trim((string)($config['app']['env'] ?? 'local'))) === 'local';
 
 try {
     Request::assertValidIpHashKey((string)($config['app']['ip_hash_key'] ?? ''));
@@ -60,10 +64,21 @@ try {
     Session::start($config['session']);
 } catch (\RuntimeException $e) {
     error_log('[TrueReward Config] Startup configuration check failed: ' . $e->getMessage());
+    $userMessage = 'Application security configuration is incomplete or unsafe for this environment. Please contact the administrator.';
+    if ($isLocalEnv) {
+        $envFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . '.env';
+        if (!is_file($envFile)) {
+            $userMessage = 'Application security configuration is incomplete or unsafe for this environment. '
+                . 'No .env file was found at the project root (' . $envFile . '). '
+                . 'Copy .env.example to .env at the project root and set three independent 64-character hex keys for APP_IP_HASH_KEY, CODE_HMAC_KEY, and CODE_ENCRYPTION_KEY.';
+        } else {
+            $userMessage = 'Application security configuration is incomplete or unsafe for this environment. ' . $e->getMessage();
+        }
+    }
     Response::error(
         500,
         'Configuration Error',
-        'Application security configuration is incomplete or unsafe for this environment. Please contact the administrator.'
+        $userMessage
     );
     exit;
 }
@@ -71,7 +86,11 @@ try {
 try {
     $pdo = Database::connect($config['db']);
 } catch (\Throwable $e) {
-    Response::error(503, 'Service Unavailable', 'Database service is temporarily unavailable. Please try again shortly.');
+    $dbMessage = 'Database service is temporarily unavailable. Please try again shortly.';
+    if ($isLocalEnv && str_starts_with($e->getMessage(), 'Database configuration is incomplete:')) {
+        $dbMessage = $e->getMessage() . ' Check DB_HOST, DB_PORT, DB_NAME, DB_USER, and DB_PASS in your project root .env file.';
+    }
+    Response::error(503, 'Service Unavailable', $dbMessage);
     exit;
 }
 
@@ -99,7 +118,7 @@ $membershipService = new MembershipService($membershipsModel, $ledger);
 $gamificationService = new GamificationService($badgeChallengeModel, $ledger);
 $recommendationService = new RecommendationService($rewards, $claims, $ledger);
 $feedbackService = new FeedbackService($feedbackModel, $gamificationService, $audit);
-$fraudReviewService = new FraudReviewService($fraudEvents, $audit);
+$fraudReviewService = new FraudReviewService($fraudEvents, $audit, $pdo);
 $batchCodeService = new BatchCodeService($pdo, $batches, $productCodes, $cryptoService, $audit);
 $qrSvgService = new QrCodeSvgService();
 $claimService = new ClaimService(
@@ -154,6 +173,8 @@ $adminEnhancements = new AdminEnhancementsController(
     $audit,
     $config['loyalty']
 );
+$adminAnalyticsService = new AdminAnalyticsService($pdo);
+$adminAnalytics = new AdminAnalyticsController($adminAnalyticsService, $audit);
 $customerPortal = new CustomerPortalController();
 $adminPortal = new AdminPortalController();
 
@@ -231,7 +252,10 @@ $router->post('admin/rewards/save',  [$adminLoyalty, 'saveReward'],            $
 $router->get('admin/redemptions',    [$adminLoyalty, 'redemptions'],           $adminGuards);
 $router->post('admin/redemptions/status', [$adminLoyalty, 'transitionRedemption'], $adminPostGuards);
 
-// Phase 5 Admin Enhancement Routes
+// Phase 5 & Phase 6 Admin Routes
+$router->get('admin/dashboard',        [$adminAnalytics, 'dashboard'],          $adminGuards);
+$router->get('admin/analytics/export', [$adminAnalytics, 'exportCsv'],          $adminGuards);
+$router->get('admin/audit-log',        [$adminAnalytics, 'auditLog'],           $adminGuards);
 $router->get('admin/campaigns',        [$adminEnhancements, 'campaigns'],      $adminGuards);
 $router->post('admin/campaigns/save',  [$adminEnhancements, 'saveCampaign'],   $adminPostGuards);
 $router->get('admin/fraud',            [$adminEnhancements, 'fraud'],          $adminGuards);
@@ -239,16 +263,5 @@ $router->post('admin/fraud/review',    [$adminEnhancements, 'reviewFraud'],    $
 $router->get('admin/feedback',         [$adminEnhancements, 'feedback'],       $adminGuards);
 $router->post('admin/feedback/toggle', [$adminEnhancements, 'toggleFeedback'], $adminPostGuards);
 $router->get('admin/customers',        [$adminEnhancements, 'customers'],      $adminGuards);
-
-// Remaining Phase 6 Admin screens (analytics & audit log)
-$adminSamplePages = [
-    'admin/dashboard' => ['view' => 'admin/dashboard.php', 'nav' => 'dashboard', 'title' => 'Admin Dashboard', 'subtitle' => 'Loyalty operations, batch code velocity & suspicious activity overview', 'charts' => true],
-    'admin/audit-log' => ['view' => 'admin/audit_log.php', 'nav' => 'audit',     'title' => 'Audit Log', 'subtitle' => 'Immutable security, export, reprint, and administrative trail'],
-];
-foreach ($adminSamplePages as $pageKey => $meta) {
-    $router->get($pageKey, static function (Request $req) use ($adminPortal, $meta): void {
-        $adminPortal->show($req, $meta['view'], $meta);
-    }, $adminGuards);
-}
 
 $router->dispatch($request);

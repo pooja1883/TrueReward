@@ -307,11 +307,63 @@ For every phase or significant task, append an entry using the structure below:
   - Prior `LedgerService::expireDuePointsForUser()` caught `\Throwable` and returned `0`, allowing redemptions or claims to proceed if expiry settlement failed.
   - Prior `LedgerService::reverseClaim()` ignored the integer returned by `allocateTargetedCredit()`, and `chk_points_ledger_deficit` blocked recording spent challenge-reward deficits on negative `admin_adjustment` rows.
   - Physical camera QR scanning (`html5-qrcode`) and live browser visual checks remain outside CLI automated tests.
-- **Human Review & Corrections Applied**: *(Awaiting Phase 5 final review approval before starting Phase 6)*
+- **Human Review & Corrections Applied**: Approved by human reviewer; Phase 6 started.
 
-## Phase 6 — Admin Analytics, Testing and Security *(Pending)*
+## Phase 6 — Admin Analytics, Monitoring, Security, Testing & Responsive UI *(Completed — Awaiting Review)*
 
-- *To be recorded when Phase 6 begins.*
+- **Date**: 2026-11-30
+- **Prompt / Task Summary**: Connected admin analytics dashboard and Chart.js visualizations to real database queries, implemented paginated/filtered audit log viewer and fraud event filters, performed application security review & hardening, improved responsive CSS across mobile/tablet/laptop/desktop, and ran Phase 6 + regression test suites.
+- **AI Output Summary**:
+  - Added `AdminAnalyticsService` (`app/Services/AdminAnalyticsService.php`) and `AdminAnalyticsController` (`app/Controllers/Admin/AdminAnalyticsController.php`) computing real DB KPIs, date-range filters (`7d`/`30d`/`90d`/`all`/`custom`), 5 Chart.js datasets, top product performance, recent audit/fraud feeds, and audited KPI CSV export (`analytics.export`).
+  - Extended `AuditLogModel` (`queryAdmin`, `distinctActions`) and `FraudEventModel` (`queryAdmin` with `event_type`, `review_status`, `date_from`, `date_to`).
+  - Updated `Response::sendSecurityHeaders()` (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`), `Response::csvCell()` (CSV formula injection guard applied in both batch code export and analytics KPI export), `public/index.php`, `admin_layout.php`, `admin/dashboard.php`, `admin/audit_log.php`, and `admin/fraud.php`.
+  - Updated `public/assets/css/truereward.css` (`overflow-x: clip`, responsive `.tr-customer-container` up to `960px` on desktop, `.tr-chart-box` responsive heights, mobile modal margins, active/disabled button states, wrapping topbar/banner) and `public/assets/js/truereward.js` (live Chart.js rendering from `#tr-analytics-data` with empty-state handling).
+  - Created `tests/phase6_analytics_security_test.php` and updated `tests/TEST_PLAN.md`, `README.md`, and `AI_LOG.md`.
+- **Verification Performed**:
+  - `php -l` across all PHP files and `node --check public/assets/js/truereward.js`: `ALL_SYNTAX_OK` (`0` errors).
+  - Executed `tests/phase6_analytics_security_test.php`: `5 / 5` passed, `0` failed.
+  - Executed `tests/phase5_enhancements_test.php`: `16 / 16` passed, `0` failed.
+  - Executed `tests/phase4_loyalty_test.php`: `18 / 18` passed, `0` failed.
+  - Executed `tests/phase3_auth_test.php`: `19 / 19` passed, `0` failed.
+- **Mistakes / Gaps Found**:
+  - Security audit identified missing HTTP security headers (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`) and unescaped CSV formula characters (`=`, `+`, `-`, `@`) in CSV exports; both were fixed.
+  - Attempted live browser viewport inspection (`375px`, `430px`, `768px`, `1366px`, `1920px`) via Chrome DevTools MCP subagent, which could not connect because Chrome was not running with remote debugging (`DevToolsActivePort` ENOENT). Visual browser inspection remains pending manual Chrome verification.
+- **Human Review & Corrections Applied**: *(Superseded by Phase 6 Final Review Corrections below)*
+
+### Phase 6 Final Review Corrections — Fraud Review Transaction Integrity & Test Reconciliation
+
+- **Date**: 2026-11-30
+- **Prompt / Task Summary**: Hardened `FraudReviewService::reviewEvent()` with a DB transaction, `SELECT ... FOR UPDATE` row locking, valid state-transition enforcement, conditional status update, and atomic `audit_logs` insertion; added fraud-review integrity/concurrency tests; reconciled `tests/TEST_PLAN.md`; updated `tests/phase3_auth_test.php` temp `.env` for Phase 4+ crypto key startup checks; and re-ran all test suites.
+- **AI Output Summary**:
+  - Updated `FraudEventModel.php` with `getPdo()`, `findByIdForUpdate()`, and `updateReviewStatusIfCurrent()`.
+  - Updated `FraudReviewService.php` (`__construct` accepts `?PDO $pdo = null`) and `public/index.php` so `reviewEvent()` runs inside a transaction, locks the target `fraud_events` row with `FOR UPDATE`, validates transitions (`flagged -> under_review|dismissed|confirmed_abuse`, `under_review -> dismissed|confirmed_abuse`, terminal `dismissed`/`confirmed_abuse` locked against overwrite), updates conditionally, inserts `audit_logs` atomically, and rolls back safely on any error without leaking DB details.
+  - Added 3 fraud-review integrity tests to `tests/phase6_analytics_security_test.php` (invalid ID/status + audit-insert trigger failure rollback + atomic commit, two-process concurrent fraud review race, and customer/CSRF `403` enforcement).
+  - Updated `tests/phase3_auth_test.php` temporary `.env` template to include `CODE_HMAC_KEY` and `CODE_ENCRYPTION_KEY` (required by `public/index.php` since Phase 4).
+  - Reconciled `tests/TEST_PLAN.md` to distinguish executed automated tests from pending manual browser checks.
+- **Verification Performed**:
+  - `php -l` on `FraudEventModel.php`, `FraudReviewService.php`, `public/index.php`, `tests/phase6_analytics_security_test.php`, `tests/phase3_auth_test.php` and `node --check public/assets/js/truereward.js`: `0` errors.
+  - `tests/phase6_analytics_security_test.php`: `8 / 8` passed, `0` failed.
+  - `tests/phase5_enhancements_test.php`: `16 / 16` passed, `0` failed.
+  - `tests/phase4_loyalty_test.php`: `18 / 18` passed, `0` failed.
+  - `tests/phase3_auth_test.php` (on clean DB after removing leftover `p6.browser.*@test.local` test rows): `19 / 19` passed, `0` failed.
+- **Mistakes / Gaps Found**:
+  - Prior `FraudReviewService::reviewEvent()` ran `updateReviewStatus()` and `audit->record()` outside a transaction without `FOR UPDATE` or transition guards, allowing partial writes or silent overwrites.
+  - `tests/phase3_auth_test.php` initially failed HTTP checks when run without `.env` because its temporary `.env` lacked `CODE_HMAC_KEY` and `CODE_ENCRYPTION_KEY` required by `public/index.php` since Phase 4.
+  - Responsive browser viewport inspection (`375px`, `430px`, `768px`, `1366px`, `1920px`) remains Pending manual Chrome verification (DevTools remote debugging not active).
+- **Human Review & Corrections Applied**: *(Awaiting Phase 6 final review approval before starting Phase 7)*
+- **XAMPP Local Startup & Apache Routing Fixes**:
+  - **Root Causes Identified**:
+    1. `HTTP 500 Configuration Error` on `http://localhost/TrueReward/public/`: No `.env` file existed at project root (`C:\xampp\htdocs\TrueReward\.env`), so `APP_IP_HASH_KEY`, `CODE_HMAC_KEY`, and `CODE_ENCRYPTION_KEY` evaluated to empty strings and failed strict startup validation in `public/index.php`.
+    2. `Index of /truereward` directory listing on `http://localhost/TrueReward/`: Neither project root nor `public/` had an `.htaccess` file, and XAMPP Apache's `DocumentRoot` (`C:\xampp\htdocs`) has `Options Indexes` enabled.
+  - **Changes Made**:
+    - Added `.htaccess` at project root (`Options -Indexes`, `mod_rewrite` redirect from `/` to `public/` preserving URL prefix, and `403` denial for `.env*`, `app/`, `config/`, `database/`, `scripts/`, `storage/`, `tests/`, `*.md`, `*.sql`, and dotfiles).
+    - Added `public/.htaccess` (`Options -Indexes`, `DirectoryIndex index.php`, blocks dotfiles and directory browsing under `public/` such as `assets/`, routes clean paths to `index.php`).
+    - Updated `app/Core/Database.php` to validate required DB config keys (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`) without exposing `DB_PASS` or credentials.
+    - Updated `public/index.php` to preserve strict validation while giving non-secret `APP_ENV=local` setup hints when `.env` is missing or DB config is incomplete, while keeping generic error messages in non-local environments.
+    - Clarified `.env.example` and updated `README.md` with PowerShell 256-bit key generation commands, `.env` project-root placement, DB configuration, local HTTP vs production HTTPS cookie settings, optional Apache `DocumentRoot` guidance, and troubleshooting.
+  - **Verification**:
+    - `php -l` passed on `app/Core/Database.php` and `public/index.php`; `node --check public/assets/js/truereward.js` passed.
+    - Live XAMPP Apache + MariaDB HTTP checks verified: missing `.env` returns HTTP 500 with local setup hint; `APP_ENV=production` + `SESSION_COOKIE_SECURE=false` fails closed with HTTP 500 generic message; missing `DB_NAME` returns HTTP 503 without leaking `DB_PASS`; `http://localhost/TrueReward/` returns `302` -> `/TrueReward/public/`; `.env`, `.env.example`, `app/`, `config/app.php`, `database/schema.sql`, `storage/`, `tests/`, `README.md`, and `public/assets/` all return `403`; with valid temporary `.env`, `/TrueReward/`, `/TrueReward/public/`, `auth/login`, `admin/login`, and `truereward.css` all return `HTTP 200`. Temporary `.env` was removed after testing.
 
 ## Phase 7 — Documentation and Final Release *(Pending)*
 
