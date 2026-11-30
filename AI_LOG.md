@@ -242,11 +242,72 @@ For every phase or significant task, append an entry using the structure below:
   - Prior `ProductCodeModel::findForExport()` did not lock selected `product_codes` rows with `FOR UPDATE`, and `BatchCodeService::prepareExportOrReprint()` did not recheck status inside the locked loop before decrypting.
   - Prior `BatchCodeService::generateForBatch()` read the batch outside the transaction without `FOR UPDATE`, and `ProductCodeModel::maxSequenceForBatch()` used `COUNT(*)` instead of parsing the maximum existing serial sequence.
   - Physical camera QR scanning via `html5-qrcode` in a live browser remains outside the CLI automated test suite.
-- **Human Review & Corrections Applied**: *(Awaiting Phase 4 approval before starting Phase 5)*
+- **Human Review & Corrections Applied**: Approved by human reviewer; Phase 5 started.
 
-## Phase 5 — Eight Approved Enhancements Plus Four Additional Enhancements *(Pending)*
+## Phase 5 — Eight Approved Enhancements Plus Four Additional Enhancements *(Completed — Awaiting Review)*
 
-- *To be recorded when Phase 5 begins.*
+- **Date**: 2026-11-30
+- **Prompt / Task Summary**: Implemented all 12 approved enhancements (8 core blueprint enhancements + 4 additional enhancements) using the existing Phase 1–4 schema and MVC architecture, without starting Phase 6 analytics or committing.
+- **AI Output Summary**:
+  - Updated `config/app.php` with `loyalty` config (`CAMPAIGN_STACKING_ENABLED=false`, `POINTS_EXPIRY_DAYS=0`, `POINTS_EXPIRY_WARNING_DAYS=30`).
+  - Added models: `MembershipModel`, `CampaignModel`, `BadgeChallengeModel`, `FeedbackModel`; extended `FraudEventModel` (`allAdmin`, `updateReviewStatus`, `countDistinctUsersByIpInWindow`), `LedgerModel` (`allocateFifoDebit`, `allocateClaimReversal`, `getExpiringPointsSummary`, `getExpiredUnconsumedTotal`), `ClaimModel` (`getClaimedProductCategories`, `findByIdForUpdate`, `markReversed`), and `UserModel` (`allCustomersWithStats`).
+  - Added services: `MembershipService`, `GamificationService`, `FeedbackService`, `RecommendationService`, and `FraudReviewService`.
+  - Updated `ClaimService`, `RewardService`, and `LedgerService` to integrate non-stacking/stacking campaigns, `min_tier_id` + `max_claims_per_user`, `multi_account_pattern` fraud flagging, synchronous challenge/badge awards, tier progression, FIFO `points_ledger_allocations`, optional expiry, and targeted `claim_reversal` deficit handling.
+  - Added `CustomerEnhancementsController` & `AdminEnhancementsController`, updated `CustomerLoyaltyController` and `public/index.php` routes, and wired customer (`dashboard`, `claim_result`, `rewards`, `tiers`, `campaigns`, `badges_challenges`, `feedback`) and admin (`campaigns`, `fraud`, `feedback`, `customers`) views.
+  - Created `tests/phase5_enhancements_test.php` and updated `tests/phase4_loyalty_test.php` cleanup for `points_ledger_allocations` / `customer_badges` / `customer_challenges` FKs.
+- **Verification Performed**:
+  - `php -l` syntax check across all PHP files in `app/`, `config/`, `public/`, `scripts/`, and `tests/` (`ALL_PHP_SYNTAX_OK`, `0` errors).
+  - Executed `tests/phase5_enhancements_test.php` against XAMPP MariaDB `10.4.32` and live PHP HTTP server (`127.0.0.1:8089`): `9 / 9` passed, `0` failed.
+  - Executed Phase 4 regression (`tests/phase4_loyalty_test.php`): `18 / 18` passed, `0` failed.
+  - Executed Phase 3 regression (`tests/phase3_auth_test.php`): `18 / 19` passed, `1` failed (`CLI setup_admin.php fails safely on non-TTY without --password-stdin` — refused earlier with `Refused: Initial admin account already exists` because an admin user already existed in the local DB).
+- **Mistakes / Gaps Found**:
+  - `tests/phase4_loyalty_test.php` cleanup initially lacked `DELETE FROM points_ledger_allocations` before deleting `points_ledger`; updated `tests/phase4_loyalty_test.php` so regression cleanup respects foreign keys.
+  - `membership_tiers.points_multiplier` values remain informational only (`1.00x` applied to claims) pending project-owner confirmation of Unresolved Decision #1 in `ASSUMPTIONS.md`.
+  - Physical browser camera QR scanning (`html5-qrcode`) and manual UI visual layout remain outside CLI automated tests.
+- **Human Review & Corrections Applied**: *(Superseded by Phase 5 Review Corrections below)*
+
+### Phase 5 Review — Expiry, Stacked Campaigns, Challenge Reversal & Verification Scope Corrections
+
+- **Date**: 2026-11-30
+- **Prompt / Task Summary**: Addressed Phase 5 review findings: wired actual points expiry execution into customer read/claim/redeem paths, added `product_claim_campaigns` to enforce stacked `max_claims_per_user` limits per campaign, reversed unjustified challenge rewards on claim reversal via compensating ledger entries, added standalone `Verify Authenticity Only` (`POST customer/verify`), expanded Phase 5 tests, and re-ran Phase 5, 4, and 3 regression suites.
+- **AI Output Summary**:
+  - Added migration `database/migrations/2026_11_30_phase5_review.sql` and updated `database/schema.sql` with `product_claim_campaigns` (`UNIQUE(product_claim_id, campaign_id)`).
+  - Updated `LedgerService::expireDuePointsForUser()` / `expireDuePoints()` and wired expiry settlement into `RewardService::redeem()` (before transaction + re-checked in-tx), `ClaimService::claimCode()`, `CustomerLoyaltyController::baseViewVars()`, and `CustomerEnhancementsController::baseVars()`.
+  - Updated `ClaimModel::insertClaimCampaign()`, `ClaimService::claimCode()`, and `CampaignModel::findEligibleForClaim()` to track and enforce `max_claims_per_user` across every stacked campaign.
+  - Updated `BadgeChallengeModel::getRewardedChallengesForUpdate()` / `revertChallengeToInProgress()`, `LedgerModel::allocateTargetedCredit()` / `getLifetimePoints()`, and `LedgerService::reverseClaim()` to recalculate rewarded challenges on claim reversal and append a compensating negative `admin_adjustment` (`reference_type='challenge'`) without deleting historical `challenge_reward` entries.
+  - Added `ClaimService::verifyCodeOnly()`, `CustomerLoyaltyController::verifyOnly()`, `POST customer/verify`, and updated `claim_manual.php` / `claim_result.php` with `"Verify Authenticity Only (Do Not Claim)"`.
+  - Expanded `tests/phase5_enhancements_test.php` (`14` tests) and cleaned up two leftover test admin rows (`id 9, 12`) before running Phase 3 regression.
+- **Verification Performed**:
+  - `php -l` syntax check across all PHP files in `app/`, `config/`, `public/`, `scripts/`, and `tests/` (`ALL_PHP_SYNTAX_OK`, `0` errors).
+  - Executed `tests/phase5_enhancements_test.php` against XAMPP MariaDB `10.4.32` and live PHP HTTP server (`127.0.0.1:8089`): `14 / 14` passed, `0` failed.
+  - Executed `tests/phase4_loyalty_test.php`: `18 / 18` passed, `0` failed.
+  - Executed `tests/phase3_auth_test.php` on clean DB state: `19 / 19` passed, `0` failed.
+- **Mistakes / Gaps Found (Prior Phase 5 Draft)**:
+  - Calling `expireDuePointsForUser()` only inside `RewardService::redeem()`'s transaction caused `points_expiry` to roll back when `redeem()` aborted for insufficient points; moved pre-settlement before `beginTransaction()` plus in-tx re-check.
+  - `ClaimModel::findByCodeId()` did not select `total_points_awarded`, caught by the new challenge-reversal test.
+  - Physical camera QR scanning (`html5-qrcode`) and live browser visual checks remain outside automated CLI tests.
+- **Human Review & Corrections Applied**: *(Superseded by Phase 5 Final Review Corrections below)*
+
+### Phase 5 Final Review Corrections — Fail-Closed Expiry & Challenge Clawback Allocation
+
+- **Date**: 2026-11-30
+- **Prompt / Task Summary**: Fixed two remaining ledger-integrity issues in Phase 5: (1) made `LedgerService::expireDuePointsForUser()` fail closed without swallowing exceptions or touching caller-owned transactions, and (2) reconciled challenge-reward clawback allocations and spent deficits (`allocated + unallocated_deficit = ABS(points_delta)`).
+- **AI Output Summary**:
+  - Updated `LedgerService::expireDuePointsForUser()` to re-throw any DB/locking/allocation exception, verify `$allocated === $due`, and never commit/rollback a caller-owned transaction; updated `RewardService::redeem()` to catch pre-redeem expiry errors and abort safely so expired points cannot be spent.
+  - Added `database/migrations/2026_11_30_phase5_final_review.sql` and updated `database/schema.sql` (`chk_points_ledger_deficit`) to allow `unallocated_deficit <= ABS(points_delta)` on negative `admin_adjustment` challenge clawbacks.
+  - Updated `LedgerService::reverseClaim()` to use the exact return value of `allocateTargetedCredit()`, record `chBonus - chAllocated` in `unallocated_deficit`, and report `challenge_allocated` and `challenge_unallocated_deficit` in `audit_logs` and return payloads while preserving append-only history.
+  - Added tests in `tests/phase5_enhancements_test.php` for simulated expiry DB failure (fail-closed redeem & claim, caller transaction ownership) and challenge clawback across unspent (`150/0`), partially spent (`50/100`), and entirely spent (`0/150`) scenarios plus duplicate reversal rejection.
+  - Reconciled `tests/TEST_PLAN.md` statuses with tests actually executed.
+- **Verification Performed**:
+  - `php -l` syntax check on `LedgerService.php`, `RewardService.php`, and `tests/phase5_enhancements_test.php` (`0` errors).
+  - Executed `tests/phase5_enhancements_test.php` against XAMPP MariaDB `10.4.32` and live PHP HTTP server (`127.0.0.1:8089`): `16 / 16` passed, `0` failed.
+  - Executed `tests/phase4_loyalty_test.php`: `18 / 18` passed, `0` failed.
+  - Executed `tests/phase3_auth_test.php`: `19 / 19` passed, `0` failed.
+- **Mistakes / Gaps Found (Prior Phase 5 Draft)**:
+  - Prior `LedgerService::expireDuePointsForUser()` caught `\Throwable` and returned `0`, allowing redemptions or claims to proceed if expiry settlement failed.
+  - Prior `LedgerService::reverseClaim()` ignored the integer returned by `allocateTargetedCredit()`, and `chk_points_ledger_deficit` blocked recording spent challenge-reward deficits on negative `admin_adjustment` rows.
+  - Physical camera QR scanning (`html5-qrcode`) and live browser visual checks remain outside CLI automated tests.
+- **Human Review & Corrections Applied**: *(Awaiting Phase 5 final review approval before starting Phase 6)*
 
 ## Phase 6 — Admin Analytics, Testing and Security *(Pending)*
 

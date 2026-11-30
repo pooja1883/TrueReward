@@ -19,19 +19,22 @@ final class RewardService
     private RedemptionModel $redemptions;
     private LedgerModel $ledger;
     private AuditLogModel $audit;
+    private array $loyaltyConfig;
 
     public function __construct(
         PDO $pdo,
         RewardModel $rewards,
         RedemptionModel $redemptions,
         LedgerModel $ledger,
-        AuditLogModel $audit
+        AuditLogModel $audit,
+        array $loyaltyConfig = []
     ) {
         $this->pdo = $pdo;
         $this->rewards = $rewards;
         $this->redemptions = $redemptions;
         $this->ledger = $ledger;
         $this->audit = $audit;
+        $this->loyaltyConfig = $loyaltyConfig;
     }
 
     /**
@@ -171,6 +174,17 @@ final class RewardService
             return ['ok' => false, 'error' => 'Quantity must be between 1 and 20.'];
         }
 
+        $expiryDays = max(0, (int)($this->loyaltyConfig['points_expiry_days'] ?? 0));
+        if ($expiryDays > 0) {
+            try {
+                // Settle any due expired points in their own committed transaction first; fail closed on error
+                (new LedgerService($this->ledger))->expireDuePointsForUser($this->pdo, $userId, $expiryDays);
+            } catch (\Throwable $e) {
+                error_log('[TrueReward Redeem] Pre-redeem expiry check failed: ' . $e->getMessage());
+                return ['ok' => false, 'error' => 'Unable to verify points expiry status right now. Please try again.'];
+            }
+        }
+
         $this->pdo->beginTransaction();
         try {
             // Lock customer user + membership tier row first, then reward row
@@ -183,6 +197,10 @@ final class RewardService
             }
 
             $customerTier = $this->getCustomerTier($userId, true);
+
+            if ($expiryDays > 0) {
+                (new LedgerService($this->ledger))->expireDuePointsForUser($this->pdo, $userId, $expiryDays);
+            }
 
             $reward = $this->rewards->findByIdForUpdate($rewardId);
             if ($reward === null || (int)$reward['is_active'] !== 1) {
@@ -223,7 +241,7 @@ final class RewardService
             $redemptionId = $this->redemptions->create($userId, $rewardId, $code, $quantity, $totalCost, $deliveryNotes);
 
             $newBalance = $available - $totalCost;
-            $this->ledger->insertEntry(
+            $debitLedgerId = $this->ledger->insertEntry(
                 $userId,
                 'redemption_debit',
                 -$totalCost,
@@ -235,6 +253,7 @@ final class RewardService
                 0,
                 null
             );
+            $this->ledger->allocateFifoDebit($userId, $debitLedgerId, $totalCost);
 
             $this->audit->record(
                 $userId,
