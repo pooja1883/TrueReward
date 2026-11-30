@@ -93,30 +93,68 @@ For every phase or significant task, append an entry using the structure below:
 - **Mistakes / Gaps Found (Prior Draft)**:
   1. Requiring `SUM(allocated_points) = ABS(debit.points_delta)` on all `claim_reversal` rows conflicted with capping allocations at unconsumed credit remainders when credits were partially/fully spent.
   2. Temporary negative-balance behavior after a spent-credit reversal was previously left implicit.
-- **Human Review & Corrections Applied**: *(Awaiting Phase 1 approval before Phase 2)*
+- **Human Review & Corrections Applied**: *(Phase 1 completed and approved; development proceeded to Phase 2)*
 
 ---
 
-## Phase 2 — Core Bootstrap & UI Layouts *(Pending)*
+## Phase 2 — Complete Frontend UI Development
 
-- *To be recorded when Phase 2 begins.*
+- **Date**: 2026-11-30
+- **Prompt / Task Summary**: Built the complete Phase 2 frontend UI for TrueReward (HTML5, CSS3, ES6 JavaScript, Bootstrap 5, Chart.js, `html5-qrcode`) using static sample data only, without database connections, authentication, or backend persistence.
+- **AI Output Summary**:
+  - Created shared design system in `public/assets/css/truereward.css` (Inter typography, agreed color tokens `#0F5C4D`, `#F2A93B`, `#F6F7F4`, `#14201C`, `#5B6B65`, `#E3E8E4`, `#B3261E`, `#DDEBE6`, 16px card radius, 12px control radius, ~48px primary controls, >=44px touch targets) and shared interactions in `public/assets/js/truereward.js`.
+  - Created reusable inline SVG icon registry (`app/Views/components/icons.php`), badge/QR preview helpers (`app/Views/components/ui.php`), sample dataset (`app/Views/sample_data.php`), layouts (`app/Views/layouts/{customer,admin,auth}_layout.php`), and front-controller demo router (`public/index.php`, `public/.htaccess`).
+  - Implemented all 15 Customer & Auth screens (`auth/register`, `auth/login`, `customer/dashboard`, `customer/scan`, `customer/claim_manual`, `customer/claim_result` with 6 outcome previews, `customer/wallet`, `customer/rewards`, `customer/reward_redeem`, `customer/redemptions`, `customer/campaigns`, `customer/tiers`, `customer/badges_challenges`, `customer/feedback`, `customer/profile`).
+  - Implemented all 13 Admin screens (`admin/login`, `admin/dashboard`, `admin/products`, `admin/batches`, `admin/codes`, `admin/codes_export`, `admin/rewards`, `admin/redemptions`, `admin/campaigns`, `admin/customers`, `admin/fraud`, `admin/feedback`, `admin/audit_log`).
+- **Verification Performed**:
+  - `php -l` syntax check across all 35 `.php` files in `public/` and `app/Views/` (`0` syntax errors).
+  - `node --check public/assets/js/truereward.js` (`JS syntax check OK`).
+  - Local PHP built-in server HTTP smoke test (`127.0.0.1:8088`) across all 33 route/state URLs plus `truereward.css` and `truereward.js`: `33 / 33` HTTP `200`, `0` PHP warnings/notices/fatal errors.
+- **Mistakes / Gaps Found**:
+  - Automated headless Chrome DevTools inspection could not run because `DevToolsActivePort` was unavailable on this host (`chrome_devtools` could not connect to Chrome). Visual viewport rendering (`390px` mobile, `820px` tablet, `1280px` desktop) and live browser console execution remain to be visually verified in a local browser.
+  - Placed views under the Phase 1 `app/Views/` directory (plus `app/Views/components/`) and images under `public/assets/img/` rather than creating separate `views/` or `public/assets/images/` folders.
+- **Human Review & Corrections Applied**: *(Superseded by Phase 2 Review Corrections below)*
 
-## Phase 3 — Authentication & Authorization *(Pending)*
+### Phase 2 Review — QR Placeholder & Dashboard Gap Corrections
+
+- **Date**: 2026-11-30
+- **Prompt / Task Summary**: Clarified decorative QR preview placeholders (`"Demo Placeholder — Not Scannable"`) and updated the customer dashboard Closest Eligible Rewards section to display closest affordable eligible rewards with `"Available to redeem"` when the customer already affords rewards.
+- **AI Output Summary**:
+  - Updated `tr_sample_qr_svg()` in `app/Views/components/ui.php` and `app/Views/admin/codes_export.php` to explicitly label all decorative QR graphics `"Demo Placeholder — Not Scannable"`, replace `"TrueReward Verify"` with `"TrueReward Label Preview"`, and state that placeholder labels cannot be scanned or verify real products.
+  - Updated `app/Views/customer/dashboard.php` so when eligible active in-stock tier-qualified rewards exist with `cost <= available_points`, the top 2 closest affordable rewards render with `"Available to redeem"` and a `Preview & Redeem` link (falling back to `"X more points"` when none are yet affordable).
+- **Verification Performed**:
+  - `php -l` syntax check on `app/Views/components/ui.php`, `app/Views/admin/codes_export.php`, and `app/Views/customer/dashboard.php` (`0` syntax errors).
+  - Local PHP built-in server HTTP render verification (`127.0.0.1:8088`) confirmed `customer/dashboard` renders `"Available to redeem"`, `"Eco-Friendly Microfiber Cleaning Kit"`, and `"Insulated Stainless Travel Mug"`, and `admin/codes-export` renders `"Demo Placeholder — Not Scannable"` without `"TrueReward Verify"`.
+- **Mistakes / Gaps Found (Prior Draft)**:
+  1. `tr_sample_qr_svg()` and `codes_export.php` previously lacked an explicit `"Demo Placeholder — Not Scannable"` warning and used `"TrueReward Verify"`.
+  2. `customer/dashboard.php` previously filtered only `cost > available`, hiding rewards the customer could already afford (`300` and `400` pts with `420`-pt balance).
+- **Human Review & Corrections Applied**: *(Phase 1 completed; Phase 2 UI and review fixes completed — awaiting final Phase 2 approval before Phase 3)*
+
+### Phase 2 Documentation Sync — README & Status Alignment
+
+- **Date**: 2026-11-30
+- **Prompt / Task Summary**: Updated `README.md` and `AI_LOG.md` to reflect Phase 2 completion (awaiting final approval), align the seven-phase plan and upcoming commit milestones with the agreed sequence and existing Git history, and clearly distinguish the current static frontend demo from pending backend phases.
+- **AI Output Summary**: Updated `README.md` stage banner, setup/preview separation, seven-phase plan, and commit history/milestones; updated `AI_LOG.md` phase status labels without altering historical logs.
+- **Verification Performed**: Static review of `README.md`, `AI_LOG.md`, and `git log --oneline --reverse` to verify exact commit hashes and phase consistency.
+- **Mistakes / Gaps Found (Prior Draft)**: `README.md` still listed Phase 1 as the current stage with an older phase breakdown and milestone list; `AI_LOG.md` still had a stale "Awaiting Phase 1 approval" note and older Phases 3–7 headings.
+- **Human Review & Corrections Applied**: *(Awaiting final Phase 2 approval before Phase 3)*
+
+## Phase 3 — Backend Foundation and Authentication *(Pending)*
 
 - *To be recorded when Phase 3 begins.*
 
-## Phase 4 — Products, Batches & Secure Product Codes *(Pending)*
+## Phase 4 — Core Loyalty Functionality *(Pending)*
 
 - *To be recorded when Phase 4 begins.*
 
-## Phase 5 — Product Claims, Points Ledger & Reward Redemptions *(Pending)*
+## Phase 5 — Eight Approved Enhancements Plus Four Additional Enhancements *(Pending)*
 
 - *To be recorded when Phase 5 begins.*
 
-## Phase 6 — Enhancements, Fraud Monitoring & Reporting *(Pending)*
+## Phase 6 — Admin Analytics, Testing and Security *(Pending)*
 
 - *To be recorded when Phase 6 begins.*
 
-## Phase 7 — Testing & Final Documentation *(Pending)*
+## Phase 7 — Documentation and Final Release *(Pending)*
 
 - *To be recorded when Phase 7 begins.*
