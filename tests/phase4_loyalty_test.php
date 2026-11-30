@@ -76,7 +76,7 @@ function httpRequest(string $url, string $method = 'GET', array $postFields = []
 
 function extractCsrf(string $html): string
 {
-    if (preg_match('/name="csrf_token"\s+value="([^"]+)"/', $html, $m)) {
+    if (preg_match('/name="_csrf_token"\s+value="([^"]+)"/', $html, $m)) {
         return $m[1];
     }
     return '';
@@ -139,7 +139,7 @@ ENV;
 
     // 1. Missing/placeholder cryptographic keys must fail safely
     $badCryptoRejected = true;
-    foreach ([['', str_repeat('a', 64)], [str_repeat('a', 64), 'replace-with-64-char-hex-aes-256-key'], ['short', str_repeat('a', 64)]] as $pair) {
+    foreach ([['', str_repeat('a', 64)], [str_repeat('a', 64), 'replace-with-64-char-hex-aes-256-gcm-key'], ['short', str_repeat('a', 64)]] as $pair) {
         try {
             new CryptoCodeService($pair[0], $pair[1], 1);
             $badCryptoRejected = false;
@@ -176,17 +176,17 @@ ENV;
     $uidTag = getmypid() . '_' . bin2hex(random_bytes(3));
 
     // Create test admin + two customers
-    $adminId = $usersModel->create("P4 Admin {$uidTag}", "p4.admin.{$uidTag}@test.local", password_hash('AdminPass123!', PASSWORD_DEFAULT), 'admin');
-    $custAId = $usersModel->create("P4 Customer A {$uidTag}", "p4.custa.{$uidTag}@test.local", password_hash('CustPass123!', PASSWORD_DEFAULT), 'customer');
-    $custBId = $usersModel->create("P4 Customer B {$uidTag}", "p4.custb.{$uidTag}@test.local", password_hash('CustPass123!', PASSWORD_DEFAULT), 'customer');
+    $adminId = $usersModel->createAdmin("P4 Admin {$uidTag}", "p4.admin.{$uidTag}@test.local", null, password_hash('AdminPass123!', PASSWORD_DEFAULT));
+    $custAId = $usersModel->createCustomer("P4 Customer A {$uidTag}", "p4.custa.{$uidTag}@test.local", null, password_hash('CustPass123!', PASSWORD_DEFAULT));
+    $custBId = $usersModel->createCustomer("P4 Customer B {$uidTag}", "p4.custb.{$uidTag}@test.local", null, password_hash('CustPass123!', PASSWORD_DEFAULT));
     $createdIds['user_ids'] = [$adminId, $custAId, $custBId];
 
     // 2. Product & Batch CRUD (active, inactive, recalled)
-    $prodId = $productsModel->create("P4-SKU-{$uidTag}", "Phase4 Test Tea {$uidTag}", 'Beverages', 100, true);
+    $prodId = $productsModel->create("P4-SKU-{$uidTag}", "Phase4 Test Tea {$uidTag}", 'Beverages', 'Test product', 100, true);
     $createdIds['product_ids'][] = $prodId;
-    $activeBatchId = $batchesModel->create($prodId, "P4-B-ACT-{$uidTag}", 'active', '2026-11-01', null, $adminId);
-    $inactiveBatchId = $batchesModel->create($prodId, "P4-B-INA-{$uidTag}", 'inactive', '2026-11-01', null, $adminId);
-    $recalledBatchId = $batchesModel->create($prodId, "P4-B-REC-{$uidTag}", 'active', '2026-11-01', null, $adminId);
+    $activeBatchId = $batchesModel->create($prodId, "P4-B-ACT-{$uidTag}", '2026-11-01', null, 10, 'Line A', 'active', null, $adminId);
+    $inactiveBatchId = $batchesModel->create($prodId, "P4-B-INA-{$uidTag}", '2026-11-01', null, 10, 'Line B', 'inactive', null, $adminId);
+    $recalledBatchId = $batchesModel->create($prodId, "P4-B-REC-{$uidTag}", '2026-11-01', null, 10, 'Line C', 'active', null, $adminId);
     $createdIds['batch_ids'] = [$activeBatchId, $inactiveBatchId, $recalledBatchId];
 
     recordTest('Admin Product & Batch creation', $prodId > 0 && $activeBatchId > 0 && $inactiveBatchId > 0 && $recalledBatchId > 0);
@@ -217,7 +217,7 @@ ENV;
 
     // Check DB has no plaintext code anywhere in product_codes or audit_logs
     $samplePlainClean = str_replace('-', '', $activeCodes[0] ?? '');
-    $stmt = $pdo->prepare("SELECT COUNT(*) FROM audit_logs WHERE metadata LIKE :pat");
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM audit_logs WHERE metadata_json LIKE :pat");
     $stmt->execute([':pat' => '%' . $samplePlainClean . '%']);
     $plainInAudit = (int)$stmt->fetchColumn();
 
@@ -232,23 +232,30 @@ ENV;
 
     // 4. Create temporary active campaign for +50 bonus on $prodId
     $stmt = $pdo->prepare(
-        "INSERT INTO campaigns (name, description, campaign_type, multiplier, bonus_points, product_id, starts_at, ends_at, is_active, created_by)
-         VALUES (:name, 'Phase 4 test bonus', 'bonus_points', 1.00, 50, :pid, DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_ADD(NOW(), INTERVAL 7 DAY), 1, :uid)"
+        "INSERT INTO campaigns (name, description, campaign_type, bonus_value, applies_to_all_products, priority, starts_at, ends_at, is_active, created_by)
+         VALUES (:name, 'Phase 4 test bonus', 'fixed_bonus', 50.00, 0, 1, DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_ADD(NOW(), INTERVAL 7 DAY), 1, :uid)"
     );
-    $stmt->execute([':name' => "P4 Bonus {$uidTag}", ':pid' => $prodId, ':uid' => $adminId]);
-    $createdIds['campaign_ids'][] = (int)$pdo->lastInsertId();
+    $stmt->execute([':name' => "P4 Bonus {$uidTag}", ':uid' => $adminId]);
+    $campId = (int)$pdo->lastInsertId();
+    $createdIds['campaign_ids'][] = $campId;
+    $pdo->prepare("INSERT INTO campaign_products (campaign_id, product_id) VALUES (:cid, :pid)")
+        ->execute([':cid' => $campId, ':pid' => $prodId]);
 
     // 5. Start temporary PHP dev server for live HTTP end-to-end checks
-    $cmd = [PHP_BINARY, '-S', '127.0.0.1:8089', '-t', $baseDir . '/public'];
-    $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-    $serverProc = proc_open($cmd, $descriptors, $pipes, $baseDir);
-    usleep(700000);
+    $serverCmd = sprintf('"%s" -S 127.0.0.1:8089 -t "%s"', PHP_BINARY, $baseDir . '/public');
+    $descriptors = [
+        0 => ['pipe', 'r'],
+        1 => ['file', sys_get_temp_dir() . '/tr_p4_srv_out.log', 'a'],
+        2 => ['file', sys_get_temp_dir() . '/tr_p4_srv_err.log', 'a'],
+    ];
+    $serverProc = proc_open($serverCmd, $descriptors, $pipes, $baseDir);
+    usleep(900000);
 
     // Log in Customer A via HTTP
     $loginPage = httpRequest('http://127.0.0.1:8089/index.php?page=auth/login', 'GET', [], $cookieJarA);
     $csrfA = extractCsrf($loginPage['body']);
     $loginRespA = httpRequest('http://127.0.0.1:8089/index.php?page=auth/login', 'POST', [
-        'csrf_token' => $csrfA,
+        '_csrf_token' => $csrfA,
         'email' => "p4.custa.{$uidTag}@test.local",
         'password' => 'CustPass123!',
     ], $cookieJarA);
@@ -262,7 +269,7 @@ ENV;
     $manualPage = httpRequest('http://127.0.0.1:8089/index.php?page=customer/claim-manual', 'GET', [], $cookieJarA);
     $csrfClaimA = extractCsrf($manualPage['body']);
     $claimPost = httpRequest('http://127.0.0.1:8089/index.php?page=customer/claims', 'POST', [
-        'csrf_token' => $csrfClaimA,
+        '_csrf_token' => $csrfClaimA,
         'channel' => 'manual_entry',
         'code' => $activeCodes[0],
     ], $cookieJarA);
@@ -284,8 +291,8 @@ ENV;
     $recRes = $claimSvc->claimCode($custAId, $recalledCode, 'manual_entry', $ipHash, 'Test');
 
     // Block $activeCodes[1] and try claiming it
-    $codeRow1 = $codesModel->findByHmac($crypto->computeHmac($activeCodes[1]));
-    $batchCodeSvc->blockCode((int)$codeRow1['id'], $adminId, 'Test block', $ipHash);
+    $codeId1 = (int)$exportRes['rows'][1]['id'];
+    $batchCodeSvc->setBlockStatus($codeId1, true, $adminId, $ipHash);
     $blkRes = $claimSvc->claimCode($custAId, $activeCodes[1], 'manual_entry', $ipHash, 'Test');
 
     recordTest(
@@ -321,8 +328,9 @@ echo $res['state'] . "\n";
 PHP;
     file_put_contents($workerScript, $workerCode);
 
-    $p1 = proc_open([PHP_BINARY, $workerScript, $baseDir, (string)$custBId, $activeCodes[2], $ipHash], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes1);
-    $p2 = proc_open([PHP_BINARY, $workerScript, $baseDir, (string)$custBId, $activeCodes[2], $ipHash], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes2);
+    $wCmd1 = sprintf('"%s" "%s" "%s" %d "%s" "%s"', PHP_BINARY, $workerScript, $baseDir, $custBId, $activeCodes[2], $ipHash);
+    $p1 = proc_open($wCmd1, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes1);
+    $p2 = proc_open($wCmd1, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes2);
     $out1 = trim((string)stream_get_contents($pipes1[1]));
     $out2 = trim((string)stream_get_contents($pipes2[1]));
     proc_close($p1);
@@ -350,8 +358,8 @@ PHP;
     recordTest('Repeated invalid claims trigger rate_limited cooldown', $rateLimited);
 
     // 9. Rewards: Read-only preview, insufficient points rejection, atomic redeem, concurrent stock=1 race, fulfillment & cancel refund
-    $rewardLimitedId = $rewardsModel->create("P4 Limited Mug {$uidTag}", 'Merchandise', 100, 1, 1, 'Single stock test reward', true);
-    $rewardExpensiveId = $rewardsModel->create("P4 Expensive Kit {$uidTag}", 'Merchandise', 9999, 5, 1, 'Too expensive', true);
+    $rewardLimitedId = $rewardsModel->create("P4 Limited Mug {$uidTag}", 'Merchandise', 'Single stock test reward', 100, 1, 1, true, $adminId);
+    $rewardExpensiveId = $rewardsModel->create("P4 Expensive Kit {$uidTag}", 'Merchandise', 'Too expensive', 9999, 5, 1, true, $adminId);
     $createdIds['reward_ids'] = [$rewardLimitedId, $rewardExpensiveId];
 
     $preview = $rewardSvc->buildPreview($custAId, $rewardLimitedId, 1);
@@ -382,8 +390,10 @@ echo ($res['ok'] ? 'OK' : 'ERR') . "\n";
 PHP;
     file_put_contents($redWorkerScript, $redWorkerCode);
 
-    $rp1 = proc_open([PHP_BINARY, $redWorkerScript, $baseDir, (string)$custAId, (string)$rewardLimitedId, $ipHash], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $rpipes1);
-    $rp2 = proc_open([PHP_BINARY, $redWorkerScript, $baseDir, (string)$custBId, (string)$rewardLimitedId, $ipHash], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $rpipes2);
+    $rCmd1 = sprintf('"%s" "%s" "%s" %d %d "%s"', PHP_BINARY, $redWorkerScript, $baseDir, $custAId, $rewardLimitedId, $ipHash);
+    $rCmd2 = sprintf('"%s" "%s" "%s" %d %d "%s"', PHP_BINARY, $redWorkerScript, $baseDir, $custBId, $rewardLimitedId, $ipHash);
+    $rp1 = proc_open($rCmd1, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $rpipes1);
+    $rp2 = proc_open($rCmd2, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $rpipes2);
     $rout1 = trim((string)stream_get_contents($rpipes1[1]));
     $rout2 = trim((string)stream_get_contents($rpipes2[1]));
     proc_close($rp1);
@@ -408,7 +418,7 @@ PHP;
     $tInvalidBack = $rewardSvc->transitionStatus($redId, 'cancelled', $adminId, 'Should fail', $ipHash);
 
     // Test Cancel + Refund workflow on a fresh redemption
-    $rewardCancelId = $rewardsModel->create("P4 Cancel Test {$uidTag}", 'Voucher', 50, 2, 1, 'Cancel refund test', true);
+    $rewardCancelId = $rewardsModel->create("P4 Cancel Test {$uidTag}", 'Voucher', 'Cancel refund test', 50, 2, 1, true, $adminId);
     $createdIds['reward_ids'][] = $rewardCancelId;
     $loserId = $rout1 === 'OK' ? $custBId : $custAId;
     $balBeforeCancelRedeem = $ledgerSvc->getSummary($loserId)['available_points'];
@@ -438,14 +448,14 @@ PHP;
             $inU = implode(',', array_map('intval', $createdIds['user_ids']));
             $pdo->exec("DELETE FROM points_ledger WHERE user_id IN ({$inU})");
             $pdo->exec("DELETE FROM reward_redemptions WHERE user_id IN ({$inU})");
-            $pdo->exec("DELETE FROM code_claims WHERE user_id IN ({$inU})");
+            $pdo->exec("DELETE FROM product_claims WHERE user_id IN ({$inU})");
             $pdo->exec("DELETE FROM fraud_events WHERE user_id IN ({$inU})");
-            $pdo->exec("DELETE FROM audit_logs WHERE actor_id IN ({$inU})");
+            $pdo->exec("DELETE FROM audit_logs WHERE actor_user_id IN ({$inU})");
             foreach ($createdIds['user_ids'] as $uid) {
-                $pdo->exec("DELETE FROM rate_limits WHERE bucket_key LIKE '%{$uid}%'");
+                $pdo->exec("DELETE FROM rate_limit_buckets WHERE scope_key LIKE '%{$uid}%'");
             }
         }
-        $pdo->exec("DELETE FROM rate_limits WHERE bucket_key LIKE 'claim:ip:%'");
+        $pdo->exec("DELETE FROM rate_limit_buckets WHERE scope_key LIKE 'claim:ip:%'");
         if (!empty($createdIds['batch_ids'])) {
             $inB = implode(',', array_map('intval', $createdIds['batch_ids']));
             $pdo->exec("DELETE FROM product_codes WHERE batch_id IN ({$inB})");
@@ -453,6 +463,7 @@ PHP;
         }
         if (!empty($createdIds['campaign_ids'])) {
             $inC = implode(',', array_map('intval', $createdIds['campaign_ids']));
+            $pdo->exec("DELETE FROM campaign_products WHERE campaign_id IN ({$inC})");
             $pdo->exec("DELETE FROM campaigns WHERE id IN ({$inC})");
         }
         if (!empty($createdIds['product_ids'])) {
