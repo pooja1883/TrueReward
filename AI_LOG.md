@@ -137,11 +137,57 @@ For every phase or significant task, append an entry using the structure below:
 - **AI Output Summary**: Updated `README.md` stage banner, setup/preview separation, seven-phase plan, and commit history/milestones; updated `AI_LOG.md` phase status labels without altering historical logs.
 - **Verification Performed**: Static review of `README.md`, `AI_LOG.md`, and `git log --oneline --reverse` to verify exact commit hashes and phase consistency.
 - **Mistakes / Gaps Found (Prior Draft)**: `README.md` still listed Phase 1 as the current stage with an older phase breakdown and milestone list; `AI_LOG.md` still had a stale "Awaiting Phase 1 approval" note and older Phases 3–7 headings.
-- **Human Review & Corrections Applied**: *(Awaiting final Phase 2 approval before Phase 3)*
+- **Human Review & Corrections Applied**: *(Phase 2 approved; proceeded to Phase 3)*
 
-## Phase 3 — Backend Foundation and Authentication *(Pending)*
+## Phase 3 — Backend Foundation and Authentication
 
-- *To be recorded when Phase 3 begins.*
+- **Date**: 2026-11-30
+- **Prompt / Task Summary**: Implemented Phase 3 backend foundation (`Env`, `config/app.php`, `bootstrap.php`, `Database`, `Session`, `Request`, `Response`, `View`, `Router`), security middleware (`AuthMiddleware`, `GuestMiddleware`, `RoleMiddleware`, `CsrfMiddleware`), models (`UserModel`, `RateLimitModel`, `AuditLogModel`), `AuthService`, controllers (`AuthController`, `CustomerPortalController`, `AdminPortalController`), CLI-only `scripts/setup_admin.php`, and integrated the existing Phase 2 auth/portal views without modifying Phase 4+ loyalty logic or the DB schema.
+- **AI Output Summary**:
+  - Built modular PHP 8.2 MVC foundation using PDO prepared statements (`ATTR_EMULATE_PREPARES => false`).
+  - Wired customer registration (server-side validation, duplicate email rejection, `password_hash`, hardcoded `customer` role), customer/admin login (uniform error messages, `session_regenerate_id(true)`, `rate_limit_buckets` + `users.failed_login_attempts`/`locked_until` throttling), CSRF-protected `POST` logout, and `403` role isolation.
+  - Built CLI-only `scripts/setup_admin.php` requiring `.env` `ADMIN_SETUP_TOKEN` and refusing execution when any admin exists.
+  - Authored `tests/phase3_auth_test.php` and ran full verification against local XAMPP MariaDB (`truereward`) and PHP HTTP server.
+- **Verification Performed**:
+  - `php -l` syntax check across all PHP files (`0` failures).
+  - Executed `tests/phase3_auth_test.php` against XAMPP MariaDB `10.4.32` and live HTTP server (`127.0.0.1:8089`): `15 / 15` assertions passed (PDO connection, registration validation & role forcing, duplicate email rejection, CLI admin setup & second-run refusal, unauthenticated redirects, CSRF `403` rejection, uniform invalid-login errors, customer login + session ID regeneration, guest redirect while authenticated, customer->admin `403`, customer logout, admin login + dashboard + logout, and login rate limiting).
+- **Mistakes / Gaps Found**:
+  1. `AuthController::logout()` initially had an inline `require ... ? ... : ...` ternary precedence risk; replaced with explicit `$sessionConfig` dependency injection.
+  2. Initial `tests/phase3_auth_test.php` called `Env::resetForTests()` before autoloading `Env.php`; fixed by requiring `Env.php` first.
+  3. Initial HTTP test run caught `AuthMiddleware` using `urlencode('admin/login')` which produced `admin%2Flogin` in redirect `Location` headers (`3` test failures on initial run); updated to preserve clean `/` path separators (`index.php?page=admin/login`) and re-ran to `15 / 15` passing.
+- **Human Review & Corrections Applied**: *(Superseded by Phase 3 Security Hardening below)*
+
+### Phase 3 Review — Security Hardening Corrections
+
+- **Date**: 2026-11-30
+- **Prompt / Task Summary**: Removed hardcoded `APP_IP_HASH_KEY` fallback, made `scripts/setup_admin.php` concurrency-safe with `GET_LOCK` + InnoDB transaction, replaced `--password` CLI flag recommendation with a hidden interactive prompt (`Read-Host -AsSecureString` / `stty -echo`) + `--password-stdin`, and enforced `SESSION_COOKIE_SECURE=true` when `APP_ENV=production`.
+- **AI Output Summary**:
+  - Updated `Request.php`, `AuthService.php`, and `public/index.php` to require a configured, non-placeholder `APP_IP_HASH_KEY` (`>= 32` chars) and fail safely (`HTTP 500 Configuration Error`) without logging any secret.
+  - Updated `scripts/setup_admin.php` with `GET_LOCK('truereward_initial_admin_setup', 10)` + `SELECT ... FOR UPDATE` transaction, `--password` rejection, hidden interactive password prompt, and `--password-stdin`.
+  - Updated `config/app.php`, `Session.php`, `.env.example`, and `README.md` to enforce `SESSION_COOKIE_SECURE=true` in production while keeping local XAMPP HTTP working (`APP_ENV=local`).
+- **Verification Performed**:
+  - `php -l` syntax check across all 7 modified PHP files (`0` errors).
+  - Executed updated `tests/phase3_auth_test.php` against XAMPP MariaDB `10.4.32` and live HTTP server (`127.0.0.1:8089`): `18 / 18` passed, `0` failed (including missing/placeholder `APP_IP_HASH_KEY` rejection, `APP_ENV=production` + `SESSION_COOKIE_SECURE=false` rejection, `--password` CLI flag rejection, and simultaneous two-process `setup_admin.php` concurrency test `codes=(0,1), adminCount=1`).
+- **Mistakes / Gaps Found**:
+  - Prior Phase 3 draft included a hardcoded IP-hash fallback string (`truereward-local-fallback-ip-key`), lacked a mutex around `setup_admin.php`, and showed `--password="..."` in CLI usage examples.
+  - Interactive TTY hidden password prompt (`Read-Host -AsSecureString`) was statically reviewed; automated tests exercised `--password-stdin` pipe mode and `--password` rejection.
+- **Human Review & Corrections Applied**: *(Superseded by Final Phase 3 Setup Prompt Fix below)*
+
+### Final Phase 3 Security Fix — Remove Visible Password Fallback
+
+- **Date**: 2026-11-30
+- **Prompt / Task Summary**: Removed the visible-input fallback in `scripts/setup_admin.php` when hidden interactive input is unavailable; enforced failing safely with clear guidance to use a supported hidden prompt terminal or `--password-stdin`.
+- **AI Output Summary**:
+  - Removed the visible `fgets(STDIN)` fallback from `$readHiddenInput` in `scripts/setup_admin.php`; verified `exec` exit codes for PowerShell `Read-Host -AsSecureString` and POSIX `stty -echo`, failing with exit code `1` if hidden input cannot be established or if non-TTY runs omit `--password-stdin`.
+  - Kept `--password` rejection, `GET_LOCK('truereward_initial_admin_setup', 10)`, and `SELECT ... FOR UPDATE` transaction intact.
+  - Added non-TTY refusal test (without `--password-stdin`) to `tests/phase3_auth_test.php`.
+- **Verification Performed**:
+  - `php -l` syntax check on `scripts/setup_admin.php` and `tests/phase3_auth_test.php` (`0` syntax errors).
+  - Re-ran full `tests/phase3_auth_test.php` against XAMPP MariaDB (`10.4.32`) and live HTTP server (`127.0.0.1:8089`): `19 / 19` passed, `0` failed.
+- **Mistakes / Gaps Found (Prior Draft)**:
+  - Prior `scripts/setup_admin.php` fell back to prompting visibly (`input will be visible`) if hidden input failed, and `@system('stty -echo')` did not check whether `stty` succeeded.
+  - Interactive PowerShell TTY prompt remains statically reviewed; automated tests exercised non-TTY refusal, `--password` rejection, `--password-stdin`, and concurrent execution.
+- **Human Review & Corrections Applied**: *(Awaiting Phase 3 approval before Phase 4)*
 
 ## Phase 4 — Core Loyalty Functionality *(Pending)*
 
