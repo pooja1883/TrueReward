@@ -1,6 +1,6 @@
 # Business Rules & Assumptions — TrueReward
 
-This document records all approved business rules, inferred design assumptions where the original assignment left details open, configurable demo defaults, and remaining unresolved decisions awaiting project owner confirmation before Phase 2+ implementation.
+This document records all approved business rules, inferred design assumptions where the original assignment left details open, configurable demo defaults, and remaining unresolved decisions awaiting project owner confirmation. All rules listed here are implemented and verified in the Phase 1–7 codebase.
 
 ---
 
@@ -61,7 +61,7 @@ This document records all approved business rules, inferred design assumptions w
 
 ## 3. Unresolved Decisions for Project Owner Confirmation
 
-Before implementing Phases 3–6, please confirm the following open questions:
+The following questions were identified during Phase 1 planning and remain open for project owner confirmation. The application implements the stated recommended defaults in each case.
 
 1. **Tier Multiplier vs. Base Points**: Should `membership_tiers.points_multiplier` automatically boost `base_points` on every claim (e.g., Gold gets `1.25x` base points), or should tier levels unlock higher-tier rewards/campaigns only (`1.00x` base points)?
 2. **Customer Self-Cancellation of Redemptions**: Can a customer cancel their own `pending` redemption before admin approval, or should only the admin be able to cancel & refund redemptions?

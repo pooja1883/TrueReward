@@ -98,38 +98,43 @@ flowchart TD
 ```text
 TrueReward/
 ├── .env.example              # Environment variable template (no real secrets)
+├── .env                      # Local secrets — gitignored, never committed
 ├── .gitignore                # Excludes .env, logs, vendor/, IDE files
-├── README.md                 # Project overview, setup, modules & commit plan
+├── .htaccess                 # Root Apache: disables directory listing, blocks internal dirs, redirects to public/
+├── README.md                 # Project overview, setup, testing, known limitations
 ├── ARCHITECTURE.md           # Technical architecture, DB & security design
 ├── ASSUMPTIONS.md            # Explicit business rules, defaults & open decisions
 ├── AI_LOG.md                 # Chronological log of AI usage & corrections
-├── config/                   # Typed PHP configuration loaders (Phase 2+)
+├── config/                   # Typed PHP configuration loaders
 ├── app/
-│   ├── Core/                 # Router, PDO Database, Request, Response, View (Phase 2+)
+│   ├── Core/                 # Router, PDO Database, Request, Response, Session, View, Env, bootstrap
 │   ├── Controllers/
-│   │   ├── Customer/         # Customer portal controllers (Phase 3-6)
-│   │   └── Admin/            # Admin portal controllers (Phase 3-6)
-│   ├── Models/               # PDO repository classes (Phase 3-6)
-│   ├── Services/             # Domain logic & ACID transactions (Phase 3-6)
-│   ├── Middleware/           # Auth, Role, CSRF & RateLimit guards (Phase 3)
+│   │   ├── Customer/         # Customer portal controllers
+│   │   └── Admin/            # Admin portal controllers
+│   ├── Models/               # PDO repository classes (21-table schema)
+│   ├── Services/             # Domain logic & ACID transactions
+│   ├── Middleware/           # Auth, Role, CSRF & RateLimit guards
 │   └── Views/
-│       ├── layouts/          # Shared Bootstrap 5 templates (Phase 2+)
-│       ├── auth/             # Login & registration templates (Phase 3)
-│       ├── customer/         # Customer views (Phase 2-6)
-│       └── admin/            # Admin views (Phase 2-6)
-├── public/                   # Apache DocumentRoot / front controller (Phase 2+)
+│       ├── layouts/          # Shared Bootstrap 5 templates
+│       ├── auth/             # Login & registration templates
+│       ├── customer/         # Customer portal views
+│       ├── admin/            # Admin portal views
+│       └── components/       # Shared icons, flash alerts, UI helpers
+├── public/                   # Apache-served front controller
+│   ├── .htaccess             # Public: DirectoryIndex, blocks dotfiles, routes to index.php
+│   ├── index.php             # Sole PHP entry point
 │   └── assets/
-│       ├── css/
-│       ├── js/
-│       └── img/
+│       ├── css/              # truereward.css (Bootstrap 5 + custom design tokens)
+│       └── js/               # truereward.js (QR scanning, Chart.js rendering, form helpers)
 ├── database/
-│   ├── schema.sql            # Complete InnoDB schema (21 tables)
+│   ├── schema.sql            # Complete InnoDB schema (21 tables, check constraints, composite FKs)
 │   ├── seed.sql              # Non-sensitive demonstration seed data
+│   ├── migrations/           # Incremental schema patches applied during Phase 5 reviews
 │   └── README.md             # DB import, allocation & reconciliation instructions
-├── scripts/                  # One-time protected setup scripts (Phase 3)
+├── scripts/                  # One-time protected CLI setup scripts
 ├── storage/
 │   └── logs/                 # Application error logs (never plaintext codes)
-└── tests/                    # Automated verification tests & TEST_PLAN.md (Phase 1 / 7)
+└── tests/                    # Automated PHP test suites & TEST_PLAN.md
 ```
 
 ---

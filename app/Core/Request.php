@@ -50,7 +50,7 @@ final class Request
         if ($page === '') {
             $uriPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
             $scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/');
-            if ($scriptDir !== '' && str_starts_with($uriPath, $scriptDir)) {
+            if ($scriptDir !== '' && str_starts_with(strtolower($uriPath), strtolower($scriptDir))) {
                 $uriPath = substr($uriPath, strlen($scriptDir));
             }
             $page = trim($uriPath, '/');

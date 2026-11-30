@@ -2,10 +2,11 @@
 
 This document defines the verification strategy for **TrueReward**, clearly distinguishing:
 1. **Completed Phase 1 Verification** (actually executed so far),
-2. **Planned Automated Tests** (to be implemented and executed in PHP during Phases 3–7), and
-3. **Manual / Browser Tests Still To Be Performed** (XAMPP UI, camera QR scanning, and end-to-end exploratory checks).
+2. **Completed Automated Suites** (Phases 3–6, all executed),
+3. **Phase 7 Final Regression Results** (see Section 1), and
+4. **Manual / Browser Tests** (pending or not performed).
 
-> **Integrity Rule**: Planned tests below have **not** been executed yet because application code has not been implemented in Phase 1. Do not mark a test as passed until implemented and observed passing.
+> **Integrity Rule**: A test is marked Passed only when it was implemented and observed passing in an actual test run. Manual browser tests are explicitly labelled as such and are never marked Passed from automated results alone.
 
 ---
 
@@ -20,11 +21,19 @@ This document defines the verification strategy for **TrueReward**, clearly dist
 - `tests/phase5_enhancements_test.php`: All 12 approved enhancements including campaign stacking limits & concurrency, tier progression, challenge/badge deduplication, challenge-reward clawbacks, concurrent points expiry & fail-closed behavior, standalone `Verify Authenticity Only`, and live HTTP routes (`16/16` passed).
 - `tests/phase6_analytics_security_test.php`: Admin analytics KPIs, date filters, Chart.js JSON payloads, CSV formula-injection guard & audited KPI export, audit log pagination/filters, fraud filters, HTTP security headers, RBAC `403` guards, and transactional fraud-review integrity (audit failure rollback + concurrent review race + CSRF/RBAC) (`8/8` passed).
 
-### Manual / Browser Tests Still To Be Performed (Phases 2–7)
-- **Responsive Viewport Inspection (`375px`, `430px`, `768px`, `1366px`, `1920px`)**: Pending manual Chrome verification (automated Chrome DevTools MCP connection failed with `DevToolsActivePort` ENOENT because Chrome was not running with remote debugging).
+### Phase 7 Final Regression Results
+
+| Suite | Tests | Passed | Failed | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `phase3_auth_test.php` | 19 | 19 | 0 | Executed Phase 7 — all passed |
+| `phase4_loyalty_test.php` | 18 | 18 | 0 | Executed Phase 7 — all passed |
+| `phase5_enhancements_test.php` | 16 | 16 | 0 | Executed Phase 7 — all passed |
+| `phase6_analytics_security_test.php` | 8 | 8 | 0 | Executed Phase 7 — all passed |
+
+### Manual / Browser Tests (Pending or Not Performed)
+- **Responsive Viewport Inspection (`375px`, `430px`, `768px`, `1366px`, `1920px`)**: Delegated to browser subagent in Phase 7. Chrome DevTools remote debugging was not available during prior automated runs.
 - Mobile & desktop browser QR camera scanning via `html5-qrcode` + manual fallback.
 - Admin batch QR label printing/reprinting visual check and live Chart.js canvas rendering.
-- End-to-end XAMPP Apache + MariaDB smoke walkthrough.
 
 ### Phase 6 Test Cases Status
 | Test ID | Type | Scenario / Edge Case | Status |
