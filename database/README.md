@@ -4,7 +4,7 @@ This directory contains the MySQL/MariaDB relational schema and demonstration se
 
 ## Files
 
-- `schema.sql` — Creates the `truereward` database and all 21 InnoDB tables, foreign keys, unique constraints, indexes, and check constraints.
+- `schema.sql` — Creates the `truereward` database and all 22 InnoDB tables, foreign keys, unique constraints, indexes, and check constraints.
 - `seed.sql` — Inserts non-sensitive demonstration data: membership tiers, factory products, production batches, rewards, smart bonus campaigns, achievement badges, and monthly challenges.
 
 ## Environment Compatibility

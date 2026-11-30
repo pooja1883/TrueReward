@@ -131,7 +131,7 @@ C:\xampp\mysql\bin\mysql.exe -u root < database\schema.sql
 C:\xampp\mysql\bin\mysql.exe -u root < database\seed.sql
 ```
 
-This creates the `truereward` database with 21 InnoDB tables, all foreign keys, unique constraints, and check constraints, then loads catalogue seed data (membership tiers, products, batches, rewards, campaigns, badges, challenges).
+This creates the `truereward` database with 22 InnoDB tables, all foreign keys, unique constraints, and check constraints, then loads catalogue seed data (membership tiers, products, batches, rewards, campaigns, badges, challenges).
 
 > If your MariaDB root has a password, add `-p` to each command:
 > `C:\xampp\mysql\bin\mysql.exe -u root -p < database\schema.sql`
@@ -298,7 +298,7 @@ See [tests/TEST_PLAN.md](tests/TEST_PLAN.md) for the full test-case inventory, s
 
 ## GitHub Repository
 
-**Repository**: [https://github.com/ChiragPatelK/temp2](https://github.com/ChiragPatelK/temp2)
+**Repository**: [https://github.com/pooja1883/TrueReward](https://github.com/pooja1883/TrueReward)
 
 **Deployed Application URL**: Not applicable (local XAMPP project; no live deployment exists).
 
@@ -320,7 +320,7 @@ See [tests/TEST_PLAN.md](tests/TEST_PLAN.md) for the full test-case inventory, s
 
 | Phase | Status | Description |
 | :--- | :--- | :--- |
-| **Phase 1** | ✅ Completed | Project planning, architecture, 21-table InnoDB schema, seed data, `ARCHITECTURE.md`, `ASSUMPTIONS.md`, `TEST_PLAN.md` |
+| **Phase 1** | ✅ Completed | Project planning, architecture, initial 21-table InnoDB schema (expanded to 22 tables in Phase 5), seed data, `ARCHITECTURE.md`, `ASSUMPTIONS.md`, `TEST_PLAN.md` |
 | **Phase 2** | ✅ Completed | Complete frontend UI: 15 customer/auth screens, 13 admin screens, Bootstrap 5 design system, Chart.js, `html5-qrcode` |
 | **Phase 3** | ✅ Completed | Backend foundation and authentication: MVC core, all middleware, `AuthService`, `AuthController`, `setup_admin.php` |
 | **Phase 4** | ✅ Completed | Core loyalty: products/batches CRUD, cryptographic code generation, QR SVG rendering, claims, ledger, rewards/redemptions |
@@ -332,25 +332,15 @@ See [tests/TEST_PLAN.md](tests/TEST_PLAN.md) for the full test-case inventory, s
 
 ## Commit History
 
+Actual commits on [https://github.com/pooja1883/TrueReward](https://github.com/pooja1883/TrueReward) (`main`):
+
 | Commit | Message |
 | :--- | :--- |
-| `df71f67` | `chore: establish project structure and database architecture` |
-| `9ad5e18` | `docs(phase-1): strengthen schema integrity, ledger rules and DB verification` |
-| `5e2f66c` | `docs(phase-1): integrate four additional enhancements into blueprint` |
-| `b781803` | `docs(phase-1): refine claim reversal allocations, integrity checks and wording` |
-| `145a77c` | `docs(phase-1): resolve claim-reversal deficit and negative-balance rules` |
-| `0017a0f` | `feat: build responsive customer and admin interfaces` |
-| `7798c39` | `fix(phase-2): clarify QR placeholders and affordable reward gap display` |
-| `aca71ab` | `docs(phase-2): sync README and AI_LOG phase plan and status` |
-| `dc9e552` | `feat: implement backend core, authentication and role access` |
-| `26fd19e` | `fix(phase-3): harden IP hash key, concurrent admin setup and session config` |
-| `ff280af` | `fix(phase-3): remove visible password fallback in setup_admin` |
-| `3f59946` | `feat: add products, batches, secure codes, claims, ledger and rewards` |
-| `a98a5c9` | `fix(phase-4): harden code block concurrency and reward tier eligibility` |
-| `275152f` | `fix(phase-4): lock batch generation and export/reprint transactions` |
-| `42562f6` | `feat(phase-5): implement 12 loyalty enhancements, allocations and moderation` |
-| `2139026` | `fix(phase-5): wire points expiry, stacked campaign limits, challenge clawbacks and verify-only flow` |
-| `778617e` | `fix(phase-5): make points expiry fail closed and reconcile challenge clawback deficits` |
-| `76f21ca` | `feat(phase-6): add live admin analytics, audit viewer, security hardening and responsive UI` |
-| `90b5de5` | `fix(phase-6): enforce transactional fraud-review locking, audit atomicity and test reconciliation` |
-| `76fac3f` | `fix(xampp): resolve startup config errors and block root directory listing` |
+| `982335d` | `establish TrueReward project structure and database architecture` |
+| `b872f7a` | `complete responsive customer and admin frontend UI` |
+| `8247f72` | `implement backend foundation and authentication` |
+| `8f2f9a9` | `implement core loyalty and reward functionality` |
+| `3f5e059` | `fix implement secure product claims and reward redemption` |
+| `e1a8ff4` | `finalize points expiry and challenge clawback integrity` |
+| `7f5538a` | `complete admin analytics, security and responsive improvements` |
+| `e044645` | `Final commit` |

@@ -111,7 +111,7 @@ TrueReward/
 │   ├── Controllers/
 │   │   ├── Customer/         # Customer portal controllers
 │   │   └── Admin/            # Admin portal controllers
-│   ├── Models/               # PDO repository classes (21-table schema)
+│   ├── Models/               # PDO repository classes (22-table schema)
 │   ├── Services/             # Domain logic & ACID transactions
 │   ├── Middleware/           # Auth, Role, CSRF & RateLimit guards
 │   └── Views/
@@ -127,7 +127,7 @@ TrueReward/
 │       ├── css/              # truereward.css (Bootstrap 5 + custom design tokens)
 │       └── js/               # truereward.js (QR scanning, Chart.js rendering, form helpers)
 ├── database/
-│   ├── schema.sql            # Complete InnoDB schema (21 tables, check constraints, composite FKs)
+│   ├── schema.sql            # Complete InnoDB schema (22 tables, check constraints, composite FKs)
 │   ├── seed.sql              # Non-sensitive demonstration seed data
 │   ├── migrations/           # Incremental schema patches applied during Phase 5 reviews
 │   └── README.md             # DB import, allocation & reconciliation instructions
@@ -141,10 +141,10 @@ TrueReward/
 
 ## 4. Database Architecture & Entity-Relationship Diagram
 
-The database (`truereward`) uses **21 InnoDB tables** supporting all core workflows, the **8 approved enhancements**, and the **4 additional enhancements**:
+The database (`truereward`) uses **22 InnoDB tables** supporting all core workflows, the **8 approved enhancements**, and the **4 additional enhancements**:
 
 1. **Core Identity & Access**: `users`, `audit_logs`, `rate_limit_buckets`
-2. **Product & Batch Authenticity (Enhancements #3 & #8)**: `products`, `product_batches`, `product_codes`, `product_claims`
+2. **Product & Batch Authenticity (Enhancements #3 & #8)**: `products`, `product_batches`, `product_codes`, `product_claims`, `product_claim_campaigns`
 3. **Authoritative Points Wallet & Expiry Allocation**: `points_ledger`, `points_ledger_allocations`
 4. **Membership Levels (Enhancement #1)**: `membership_tiers`, `customer_memberships`
 5. **Smart Bonus Campaigns (Enhancement #2)**: `campaigns`, `campaign_products`
